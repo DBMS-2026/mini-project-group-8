@@ -169,9 +169,16 @@ def get_spending_by_category(db: Session = Depends(get_db), current_user: models
 def get_monthly_overview(year: int = datetime.now().year, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     return crud.get_monthly_overview(db, user_id=current_user.id, year=year)
 
-@app.get("/alerts/", response_model=List[schemas.BudgetAlertResponse])
+@app.get("/alerts/", response_model=List[schemas.AlertResponse])
 def get_alerts(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    return crud.get_budget_alerts(db, user_id=current_user.id)
+    return crud.get_alerts(db, user_id=current_user.id)
+
+@app.put("/alerts/{alert_id}/read", response_model=schemas.AlertResponse)
+def mark_alert_as_read(alert_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    alert = crud.mark_alert_as_read(db=db, alert_id=alert_id, user_id=current_user.id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return alert
 
 # --- OCR Receipt Scanner ---
 @app.post("/scan-receipt/")

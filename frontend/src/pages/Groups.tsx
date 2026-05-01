@@ -484,7 +484,6 @@ export default function Groups() {
                   <div className="lg:col-span-2 space-y-6">
                     <div className="flex items-center justify-between">
                       <h3 className="text-lg font-bold text-slate-900">Recent Expenses</h3>
-                      <button className="text-brand-600 text-xs font-bold uppercase tracking-widest hover:underline">View All</button>
                     </div>
                     
                     <div className="space-y-3">

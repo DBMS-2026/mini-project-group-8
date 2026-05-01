@@ -32,7 +32,7 @@ class User(Base):
     
     categories = relationship("Category", back_populates="owner")
     transactions = relationship("Transaction", back_populates="owner")
-    budget_alerts = relationship("BudgetAlert", back_populates="owner")
+    alerts = relationship("Alert", back_populates="owner")
     budgets = relationship("Budget", back_populates="owner")
     rules = relationship("CategorizationRule", back_populates="owner")
     subscriptions = relationship("Subscription", back_populates="owner")
@@ -49,7 +49,6 @@ class Category(Base):
     owner = relationship("User", back_populates="categories")
     transactions = relationship("Transaction", back_populates="category")
     rules = relationship("CategorizationRule", back_populates="category")
-    budget_alerts = relationship("BudgetAlert", back_populates="category")
     budgets = relationship("Budget", secondary=budget_categories, back_populates="categories")
 
 
@@ -90,17 +89,31 @@ class Transaction(Base):
     owner = relationship("User", back_populates="transactions")
     category = relationship("Category", back_populates="transactions")
 
-class BudgetAlert(Base):
-    __tablename__ = "budget_alerts"
+class AlertPriority(str, enum.Enum):
+    CRITICAL = 'CRITICAL'
+    WARNING = 'WARNING'
+    INFO = 'INFO'
+
+class AlertType(str, enum.Enum):
+    BUDGET = 'BUDGET'
+    HEALTH = 'HEALTH'
+    SUBSCRIPTION = 'SUBSCRIPTION'
+    GROUP = 'GROUP'
+    INFO = 'INFO'
+
+class Alert(Base):
+    __tablename__ = "alerts"
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
-    category_id = Column(Integer, ForeignKey("categories.id"))
-    alert_message = Column(String, nullable=False)
-    alert_date = Column(DateTime(timezone=True), server_default=func.now())
+    type = Column(SQLEnum(AlertType), default=AlertType.INFO)
+    priority = Column(SQLEnum(AlertPriority), default=AlertPriority.INFO)
+    message = Column(String, nullable=False)
+    link = Column(String, nullable=True) # Navigation link
+    is_read = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    owner = relationship("User", back_populates="budget_alerts")
-    category = relationship("Category", back_populates="budget_alerts")
+    owner = relationship("User", back_populates="alerts")
 
 class Subscription(Base):
     __tablename__ = "subscriptions"

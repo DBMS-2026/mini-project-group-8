@@ -112,8 +112,73 @@ def delete_transaction(db: Session, transaction_id: int, user_id: int):
     db.commit()
     return True
 
-def get_budget_alerts(db: Session, user_id: int):
-    return db.query(models.BudgetAlert).filter(models.BudgetAlert.user_id == user_id).order_by(models.BudgetAlert.alert_date.desc()).all()
+def get_alerts(db: Session, user_id: int):
+    # First, run a sweep for subscriptions
+    check_subscription_alerts(db, user_id)
+    return db.query(models.Alert).filter(models.Alert.user_id == user_id).order_by(models.Alert.created_at.desc()).all()
+
+def mark_alert_as_read(db: Session, alert_id: int, user_id: int):
+    db_alert = db.query(models.Alert).filter(models.Alert.id == alert_id, models.Alert.user_id == user_id).first()
+    if db_alert:
+        db_alert.is_read = True
+        db.commit()
+        db.refresh(db_alert)
+    return db_alert
+
+def check_subscription_alerts(db: Session, user_id: int):
+    from datetime import date, timedelta
+    today = date.today()
+    three_days_later = today + timedelta(days=3)
+    
+    # Find active subscriptions due soon or overdue
+    subs = db.query(models.Subscription).filter(
+        models.Subscription.user_id == user_id,
+        models.Subscription.is_active == True
+    ).all()
+    
+    for sub in subs:
+        # Check if overdue
+        if sub.next_billing_date < today:
+            msg = f"Subscription Overdue: {sub.name} (Due: {sub.next_billing_date})"
+            # Avoid duplicate alerts for the same thing today
+            existing = db.query(models.Alert).filter(
+                models.Alert.user_id == user_id,
+                models.Alert.type == models.AlertType.SUBSCRIPTION,
+                models.Alert.message.like(f"Subscription Overdue: {sub.name}%"),
+                models.Alert.created_at >= today
+            ).first()
+            
+            if not existing:
+                db_alert = models.Alert(
+                    user_id=user_id,
+                    type=models.AlertType.SUBSCRIPTION,
+                    priority=models.AlertPriority.CRITICAL,
+                    message=msg,
+                    link='/subscriptions'
+                )
+                db.add(db_alert)
+                
+        # Check if due soon (next 3 days)
+        elif sub.next_billing_date <= three_days_later:
+            msg = f"Upcoming Payment: {sub.name} is due on {sub.next_billing_date}"
+            existing = db.query(models.Alert).filter(
+                models.Alert.user_id == user_id,
+                models.Alert.type == models.AlertType.SUBSCRIPTION,
+                models.Alert.message.like(f"Upcoming Payment: {sub.name}%"),
+                models.Alert.created_at >= today
+            ).first()
+            
+            if not existing:
+                db_alert = models.Alert(
+                    user_id=user_id,
+                    type=models.AlertType.SUBSCRIPTION,
+                    priority=models.AlertPriority.WARNING,
+                    message=msg,
+                    link='/subscriptions'
+                )
+                db.add(db_alert)
+                
+    db.commit()
 
 
 def create_budget(db: Session, budget: schemas.BudgetCreate, user_id: int):

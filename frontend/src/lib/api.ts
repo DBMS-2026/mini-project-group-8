@@ -107,6 +107,11 @@ export const getAlerts = async () => {
   return response.data;
 };
 
+export const markAlertAsRead = async (alertId: number) => {
+  const response = await api.put(`/alerts/${alertId}/read`);
+  return response.data;
+};
+
 export const createCategory = async (data: { name: string, transaction_type: 'INCOME' | 'EXPENSE', monthly_budget_limit?: number }) => {
   const response = await api.post('/categories/', data);
   return response.data;

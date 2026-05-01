@@ -95,13 +95,18 @@ class TransactionResponse(TransactionBase):
     class Config:
         from_attributes = True
 
-# --- Budget Alert Schemas ---
-class BudgetAlertResponse(BaseModel):
+from models import AlertPriority, AlertType
+
+# --- Alert Schemas ---
+class AlertResponse(BaseModel):
     id: int
     user_id: int
-    category_id: int
-    alert_message: str
-    alert_date: datetime
+    type: AlertType
+    priority: AlertPriority
+    message: str
+    link: Optional[str] = None
+    is_read: bool
+    created_at: datetime
 
     class Config:
         from_attributes = True
