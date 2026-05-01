@@ -241,6 +241,46 @@ export default function Groups() {
     }
   };
 
+  const currentUserId = currentUser?.id;
+  const memberNameById = (selectedGroup?.members || []).reduce((acc, member) => {
+    acc[member.user_id] = member.user?.username || 'Member';
+    return acc;
+  }, {} as Record<number, string>);
+
+  const netByUser = expenses.reduce((acc, exp) => {
+    if (!currentUserId) {
+      return acc;
+    }
+    exp.splits.forEach((split) => {
+      if (split.is_paid) {
+        return;
+      }
+      const amount = Number(split.amount) || 0;
+      if (exp.paid_by === currentUserId && split.user_id !== currentUserId) {
+        acc[split.user_id] = (acc[split.user_id] || 0) + amount;
+      } else if (split.user_id === currentUserId && exp.paid_by !== currentUserId) {
+        acc[exp.paid_by] = (acc[exp.paid_by] || 0) - amount;
+      }
+    });
+    return acc;
+  }, {} as Record<number, number>);
+
+  const youOwe = Object.entries(netByUser)
+    .filter(([, amount]) => amount < 0)
+    .map(([userId, amount]) => ({
+      user_id: Number(userId),
+      username: memberNameById[Number(userId)] || 'Member',
+      amount: Math.abs(amount)
+    }));
+
+  const owesYou = Object.entries(netByUser)
+    .filter(([, amount]) => amount > 0)
+    .map(([userId, amount]) => ({
+      user_id: Number(userId),
+      username: memberNameById[Number(userId)] || 'Member',
+      amount
+    }));
+
   const handleDeleteGroup = async () => {
     if (!selectedGroup) return;
     if (window.confirm('Are you sure you want to delete this group? This action cannot be undone.')) {
@@ -427,24 +467,13 @@ export default function Groups() {
                   <div className="bg-red-50/50 border border-red-100 p-5 rounded-2xl">
                     <p className="text-[10px] font-black text-red-400 uppercase tracking-widest mb-3 px-1">You Owe</p>
                     <div className="space-y-2">
-                      {balances.find(b => b.user_id === currentUser?.id)?.balance! < 0 ? (
-                        expenses.flatMap(exp => exp.splits.map(s => ({ ...s, paid_by: exp.paid_by, payer_name: exp.payer?.username })))
-                          .filter(s => s.user_id === currentUser?.id && !s.is_paid && s.paid_by !== currentUser?.id)
-                          .reduce((acc: any[], s) => {
-                            const existing = acc.find(a => a.user_id === s.paid_by);
-                            if (existing) {
-                              existing.amount += s.amount;
-                            } else {
-                              acc.push({ user_id: s.paid_by, username: s.payer_name || 'Member', amount: s.amount });
-                            }
-                            return acc;
-                          }, [])
-                          .map(debt => (
-                            <div key={debt.user_id} className="flex items-center justify-between bg-white p-3 rounded-xl border border-red-100 shadow-sm">
-                              <span className="text-sm font-bold text-slate-700">{debt.username}</span>
-                              <span className="text-sm font-black text-red-500">₹{debt.amount.toLocaleString()}</span>
-                            </div>
-                          ))
+                      {youOwe.length > 0 ? (
+                        youOwe.map(debt => (
+                          <div key={debt.user_id} className="flex items-center justify-between bg-white p-3 rounded-xl border border-red-100 shadow-sm">
+                            <span className="text-sm font-bold text-slate-700">{debt.username}</span>
+                            <span className="text-sm font-black text-red-500">₹{debt.amount.toLocaleString()}</span>
+                          </div>
+                        ))
                       ) : (
                         <p className="text-xs text-slate-400 font-medium px-1 italic">You don't owe anything!</p>
                       )}
@@ -454,25 +483,13 @@ export default function Groups() {
                   <div className="bg-green-50/50 border border-green-100 p-5 rounded-2xl">
                     <p className="text-[10px] font-black text-green-400 uppercase tracking-widest mb-3 px-1">Owes You</p>
                     <div className="space-y-2">
-                      {balances.find(b => b.user_id === currentUser?.id)?.balance! > 0 ? (
-                        expenses.filter(e => e.paid_by === currentUser?.id)
-                          .flatMap(e => e.splits)
-                          .filter(s => s.user_id !== currentUser?.id && !s.is_paid)
-                          .reduce((acc: any[], s) => {
-                            const existing = acc.find(a => a.user_id === s.user_id);
-                            if (existing) {
-                              existing.amount += s.amount;
-                            } else {
-                              acc.push({ user_id: s.user_id, username: s.user?.username || 'Member', amount: s.amount });
-                            }
-                            return acc;
-                          }, [])
-                          .map(debt => (
-                            <div key={debt.user_id} className="flex items-center justify-between bg-white p-3 rounded-xl border border-green-100 shadow-sm">
-                              <span className="text-sm font-bold text-slate-700">{debt.username}</span>
-                              <span className="text-sm font-black text-green-600">₹{debt.amount.toLocaleString()}</span>
-                            </div>
-                          ))
+                      {owesYou.length > 0 ? (
+                        owesYou.map(debt => (
+                          <div key={debt.user_id} className="flex items-center justify-between bg-white p-3 rounded-xl border border-green-100 shadow-sm">
+                            <span className="text-sm font-bold text-slate-700">{debt.username}</span>
+                            <span className="text-sm font-black text-green-600">₹{debt.amount.toLocaleString()}</span>
+                          </div>
+                        ))
                       ) : (
                         <p className="text-xs text-slate-400 font-medium px-1 italic">No one owes you yet.</p>
                       )}

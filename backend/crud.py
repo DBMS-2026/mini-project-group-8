@@ -444,24 +444,20 @@ def get_group_balances(db: Session, group_id: int):
     
     for exp in expenses:
         if exp.is_settlement:
-            # Special case for settlement transactions if we use them
-            # For now let's assume splits handle everything
+            # Settlement transactions can be modeled separately if needed.
             continue
-            
-        # Add total amount to payer's balance
-        balances[exp.paid_by] += exp.amount
-        
+
         for s in exp.splits:
             if s.user_id == exp.paid_by:
-                # Payer's own share: they don't owe anyone, but it's not "owed to them" either
-                balances[exp.paid_by] -= s.amount
-            elif s.is_paid:
-                # Already paid back to the payer
-                balances[exp.paid_by] -= s.amount
-                # s.user_id's balance doesn't change because they paid it off
-            else:
-                # Still owes to the payer
-                balances[s.user_id] -= s.amount
+                # Payer's own share does not affect net balance.
+                continue
+            if s.is_paid:
+                # Paid splits are settled and should not affect balances.
+                continue
+            balances.setdefault(exp.paid_by, 0.0)
+            balances.setdefault(s.user_id, 0.0)
+            balances[exp.paid_by] += s.amount
+            balances[s.user_id] -= s.amount
                 
     result = []
     for m in members:
