@@ -23,6 +23,9 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 1440
 
 app = FastAPI(title="SmartSpend API")
 
+# Create tables
+models.Base.metadata.create_all(bind=engine)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -283,6 +286,13 @@ def get_group_expenses(group_id: int, db: Session = Depends(get_db), current_use
         raise HTTPException(status_code=403, detail="Not a member of this group")
         
     return crud.get_group_expenses(db=db, group_id=group_id)
+    
+@app.put("/groups/expenses/splits/{split_id}", response_model=schemas.GroupExpenseSplitResponse)
+def update_group_expense_split(split_id: int, is_paid: bool, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    updated = crud.update_group_expense_split(db=db, split_id=split_id, is_paid=is_paid, user_id=current_user.id)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Split not found or unauthorized")
+    return updated
 
 @app.get("/groups/{group_id}/balances", response_model=List[schemas.GroupBalance])
 def get_group_balances(group_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):

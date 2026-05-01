@@ -153,8 +153,18 @@ export const getGroupDetails = async (groupId: number) => {
   return response.data;
 };
 
-export const addGroupExpense = async (groupId: number, data: { amount: number; description: string; is_settlement?: boolean }) => {
+export const addGroupExpense = async (groupId: number, data: { 
+  amount: number; 
+  description: string; 
+  is_settlement?: boolean;
+  splits: { user_id: number; amount: number; is_paid?: boolean }[]
+}) => {
   const response = await api.post(`/groups/${groupId}/expenses`, data);
+  return response.data;
+};
+
+export const updateGroupExpenseSplit = async (splitId: number, isPaid: boolean) => {
+  const response = await api.put(`/groups/expenses/splits/${splitId}?is_paid=${isPaid}`);
   return response.data;
 };
 

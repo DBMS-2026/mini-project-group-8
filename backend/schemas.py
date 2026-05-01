@@ -145,8 +145,23 @@ class GroupExpenseBase(BaseModel):
     description: str
     is_settlement: bool = False
 
-class GroupExpenseCreate(GroupExpenseBase):
+class GroupExpenseSplitBase(BaseModel):
+    user_id: int
+    amount: float
+    is_paid: bool = False
+
+class GroupExpenseSplitCreate(GroupExpenseSplitBase):
     pass
+
+class GroupExpenseSplitResponse(GroupExpenseSplitBase):
+    id: int
+    user: Optional[UserBase] = None
+
+    class Config:
+        from_attributes = True
+
+class GroupExpenseCreate(GroupExpenseBase):
+    splits: List[GroupExpenseSplitCreate]
 
 class GroupExpenseResponse(GroupExpenseBase):
     id: int
@@ -154,6 +169,7 @@ class GroupExpenseResponse(GroupExpenseBase):
     paid_by: int
     date: datetime
     payer: Optional[UserBase] = None
+    splits: List[GroupExpenseSplitResponse] = []
 
     class Config:
         from_attributes = True

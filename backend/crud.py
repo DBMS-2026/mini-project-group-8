@@ -319,17 +319,50 @@ def create_group_expense(db: Session, expense: schemas.GroupExpenseCreate, group
         is_settlement=expense.is_settlement
     )
     db.add(db_expense)
+    db.flush() # Get ID
+    
+    for split in expense.splits:
+        db_split = models.GroupExpenseSplit(
+            expense_id=db_expense.id,
+            user_id=split.user_id,
+            amount=split.amount,
+            is_paid=split.is_paid
+        )
+        db.add(db_split)
+        
     db.commit()
     db.refresh(db_expense)
     
-    # Force load payer
-    db.refresh(db_expense, ['payer'])
+    # Force load relationships
+    db.refresh(db_expense, ['payer', 'splits'])
     return db_expense
 
 def get_group_expenses(db: Session, group_id: int):
     return db.query(models.GroupExpense).options(
-        selectinload(models.GroupExpense.payer)
+        selectinload(models.GroupExpense.payer),
+        selectinload(models.GroupExpense.splits).selectinload(models.GroupExpenseSplit.user)
     ).filter(models.GroupExpense.group_id == group_id).order_by(models.GroupExpense.date.desc()).all()
+
+def update_group_expense_split(db: Session, split_id: int, is_paid: bool, user_id: int):
+    # Check if the current user is the one who paid for the expense (only they can mark it as paid)
+    # OR if the user is the one who owed (they can mark it as paid if they want to track it)
+    # Usually Splitwise only lets the receiver confirm. But let's allow both for simplicity or follow a rule.
+    # The user said "they can update to be completed", implying the one who paid or the one who owes.
+    db_split = db.query(models.GroupExpenseSplit).join(models.GroupExpense).filter(
+        models.GroupExpenseSplit.id == split_id
+    ).first()
+    
+    if not db_split:
+        return None
+        
+    # Security check: only payer or the ower can change status
+    if db_split.expense.paid_by != user_id and db_split.user_id != user_id:
+        return None
+        
+    db_split.is_paid = is_paid
+    db.commit()
+    db.refresh(db_split)
+    return db_split
 
 def get_group_balances(db: Session, group_id: int):
     group = get_group(db, group_id)
@@ -337,8 +370,7 @@ def get_group_balances(db: Session, group_id: int):
         return []
         
     members = group.members
-    num_members = len(members)
-    if num_members == 0:
+    if not members:
         return []
         
     expenses = get_group_expenses(db, group_id)
@@ -347,15 +379,24 @@ def get_group_balances(db: Session, group_id: int):
     
     for exp in expenses:
         if exp.is_settlement:
+            # Special case for settlement transactions if we use them
+            # For now let's assume splits handle everything
             continue
             
-        if exp.paid_by in balances:
-            balances[exp.paid_by] += exp.amount
-            
-        split_amount = exp.amount / num_members
-        for m in members:
-            if m.user_id in balances:
-                balances[m.user_id] -= split_amount
+        # Add total amount to payer's balance
+        balances[exp.paid_by] += exp.amount
+        
+        for s in exp.splits:
+            if s.user_id == exp.paid_by:
+                # Payer's own share: they don't owe anyone, but it's not "owed to them" either
+                balances[exp.paid_by] -= s.amount
+            elif s.is_paid:
+                # Already paid back to the payer
+                balances[exp.paid_by] -= s.amount
+                # s.user_id's balance doesn't change because they paid it off
+            else:
+                # Still owes to the payer
+                balances[s.user_id] -= s.amount
                 
     result = []
     for m in members:

@@ -17,7 +17,8 @@ import {
   addGroupExpense,
   getMe,
   leaveGroup,
-  deleteGroup
+  deleteGroup,
+  updateGroupExpenseSplit
 } from '../lib/api';
 
 interface GroupMember {
@@ -39,6 +40,18 @@ interface Group {
   members: GroupMember[];
 }
 
+interface GroupExpenseSplit {
+  id: number;
+  expense_id: number;
+  user_id: number;
+  amount: number;
+  is_paid: boolean;
+  user?: {
+    username: string;
+    email: string;
+  };
+}
+
 interface GroupExpense {
   id: number;
   group_id: number;
@@ -51,6 +64,7 @@ interface GroupExpense {
     username: string;
     email: string;
   };
+  splits: GroupExpenseSplit[];
 }
 
 interface GroupBalance {
@@ -80,10 +94,29 @@ export default function Groups() {
   
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  
+  // Split logic states
+  const [splitAmounts, setSplitAmounts] = useState<{[key: number]: string}>({});
+  const [selectedSplitType, setSelectedSplitType] = useState<'EQUAL' | 'EXACT'>('EQUAL');
 
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Update split amounts when expense amount or selected group changes
+  useEffect(() => {
+    if (selectedGroup && expenseAmount && selectedSplitType === 'EQUAL') {
+      const amount = parseFloat(expenseAmount);
+      if (!isNaN(amount)) {
+        const share = amount / selectedGroup.members.length;
+        const newSplits: {[key: number]: string} = {};
+        selectedGroup.members.forEach(m => {
+          newSplits[m.user_id] = share.toFixed(2);
+        });
+        setSplitAmounts(newSplits);
+      }
+    }
+  }, [expenseAmount, selectedGroup, selectedSplitType]);
 
   const fetchData = async () => {
     try {
@@ -150,17 +183,48 @@ export default function Groups() {
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedGroup || !expenseAmount || !expenseDesc) return;
+    
+    // Validate splits
+    const totalAmount = parseFloat(expenseAmount);
+    const splits = selectedGroup.members.map(m => ({
+      user_id: m.user_id,
+      amount: parseFloat(splitAmounts[m.user_id] || '0'),
+      is_paid: m.user_id === currentUser?.id // Mark payer's share as paid by default? 
+                                             // Actually, in our logic, if it's the payer, we handle it separately.
+                                             // Let's set it to false and let the logic handle it.
+                                             // Wait, if it's the payer, is_paid doesn't matter much in the current get_balances logic, but let's keep it false.
+    }));
+    
+    const sumSplits = splits.reduce((acc, s) => acc + s.amount, 0);
+    if (Math.abs(sumSplits - totalAmount) > 0.01) {
+      alert(`The split amounts (₹${sumSplits.toFixed(2)}) must sum up to the total amount (₹${totalAmount.toFixed(2)})`);
+      return;
+    }
+
     try {
       await addGroupExpense(selectedGroup.id, {
-        amount: parseFloat(expenseAmount),
-        description: expenseDesc
+        amount: totalAmount,
+        description: expenseDesc,
+        splits: splits
       });
       setExpenseAmount('');
       setExpenseDesc('');
+      setSplitAmounts({});
       setShowExpenseModal(false);
       handleSelectGroup(selectedGroup); // Refresh details
     } catch (err) {
       console.error('Failed to add expense', err);
+    }
+  };
+
+  const handleToggleSplitPaid = async (splitId: number, currentStatus: boolean) => {
+    try {
+      await updateGroupExpenseSplit(splitId, !currentStatus);
+      if (selectedGroup) {
+        handleSelectGroup(selectedGroup);
+      }
+    } catch (err) {
+      console.error('Failed to update split status', err);
     }
   };
 
@@ -358,6 +422,64 @@ export default function Groups() {
                   </div>
                 </div>
 
+                {/* Personal Debt Summary */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-8">
+                  <div className="bg-red-50/50 border border-red-100 p-5 rounded-2xl">
+                    <p className="text-[10px] font-black text-red-400 uppercase tracking-widest mb-3 px-1">You Owe</p>
+                    <div className="space-y-2">
+                      {balances.find(b => b.user_id === currentUser?.id)?.balance! < 0 ? (
+                        expenses.flatMap(exp => exp.splits.map(s => ({ ...s, paid_by: exp.paid_by, payer_name: exp.payer?.username })))
+                          .filter(s => s.user_id === currentUser?.id && !s.is_paid && s.paid_by !== currentUser?.id)
+                          .reduce((acc: any[], s) => {
+                            const existing = acc.find(a => a.user_id === s.paid_by);
+                            if (existing) {
+                              existing.amount += s.amount;
+                            } else {
+                              acc.push({ user_id: s.paid_by, username: s.payer_name || 'Member', amount: s.amount });
+                            }
+                            return acc;
+                          }, [])
+                          .map(debt => (
+                            <div key={debt.user_id} className="flex items-center justify-between bg-white p-3 rounded-xl border border-red-100 shadow-sm">
+                              <span className="text-sm font-bold text-slate-700">{debt.username}</span>
+                              <span className="text-sm font-black text-red-500">₹{debt.amount.toLocaleString()}</span>
+                            </div>
+                          ))
+                      ) : (
+                        <p className="text-xs text-slate-400 font-medium px-1 italic">You don't owe anything!</p>
+                      )}
+                    </div>
+                  </div>
+                  
+                  <div className="bg-green-50/50 border border-green-100 p-5 rounded-2xl">
+                    <p className="text-[10px] font-black text-green-400 uppercase tracking-widest mb-3 px-1">Owes You</p>
+                    <div className="space-y-2">
+                      {balances.find(b => b.user_id === currentUser?.id)?.balance! > 0 ? (
+                        expenses.filter(e => e.paid_by === currentUser?.id)
+                          .flatMap(e => e.splits)
+                          .filter(s => s.user_id !== currentUser?.id && !s.is_paid)
+                          .reduce((acc: any[], s) => {
+                            const existing = acc.find(a => a.user_id === s.user_id);
+                            if (existing) {
+                              existing.amount += s.amount;
+                            } else {
+                              acc.push({ user_id: s.user_id, username: s.user?.username || 'Member', amount: s.amount });
+                            }
+                            return acc;
+                          }, [])
+                          .map(debt => (
+                            <div key={debt.user_id} className="flex items-center justify-between bg-white p-3 rounded-xl border border-green-100 shadow-sm">
+                              <span className="text-sm font-bold text-slate-700">{debt.username}</span>
+                              <span className="text-sm font-black text-green-600">₹{debt.amount.toLocaleString()}</span>
+                            </div>
+                          ))
+                      ) : (
+                        <p className="text-xs text-slate-400 font-medium px-1 italic">No one owes you yet.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-12">
                   <div className="lg:col-span-2 space-y-6">
                     <div className="flex items-center justify-between">
@@ -373,17 +495,48 @@ export default function Groups() {
                         </div>
                       ) : (
                         expenses.map((expense) => (
-                          <div key={expense.id} className="flex items-center justify-between p-4 bg-white border border-slate-100 rounded-2xl hover:border-slate-200 transition-all shadow-sm">
-                            <div className="flex items-center gap-4">
-                              <div className="w-10 h-10 bg-brand-50 rounded-xl flex items-center justify-center text-brand-600">
-                                <Receipt className="w-5 h-5" />
+                          <div key={expense.id} className="p-5 bg-white border border-slate-100 rounded-2xl hover:border-slate-200 transition-all shadow-sm space-y-4">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-4">
+                                <div className="w-10 h-10 bg-brand-50 rounded-xl flex items-center justify-center text-brand-600">
+                                  <Receipt className="w-5 h-5" />
+                                </div>
+                                <div>
+                                  <p className="font-bold text-slate-900">{expense.description}</p>
+                                  <p className="text-xs text-slate-500">Paid by <span className="font-semibold text-slate-700">{expense.payer?.username || 'Member'}</span> • {new Date(expense.date).toLocaleDateString()}</p>
+                                </div>
                               </div>
-                              <div>
-                                <p className="font-bold text-slate-900">{expense.description}</p>
-                                <p className="text-xs text-slate-500">Paid by <span className="font-semibold text-slate-700">{expense.payer?.username || 'Member'}</span> • {new Date(expense.date).toLocaleDateString()}</p>
+                              <p className="font-black text-slate-900 text-lg">₹{expense.amount.toLocaleString()}</p>
+                            </div>
+                            
+                            <div className="pt-3 border-t border-slate-50">
+                              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-1">Split Details</p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {expense.splits.map((split) => (
+                                  <div key={split.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50/50 text-xs">
+                                    <div className="flex items-center gap-2">
+                                      <div className={`w-2 h-2 rounded-full ${split.is_paid || split.user_id === expense.paid_by ? 'bg-green-500' : 'bg-red-400'}`} />
+                                      <span className="font-medium text-slate-600">{split.user?.username || 'Member'}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-bold text-slate-900">₹{split.amount.toLocaleString()}</span>
+                                      {split.user_id !== expense.paid_by && (
+                                        <button 
+                                          onClick={() => handleToggleSplitPaid(split.id, split.is_paid)}
+                                          className={`px-2 py-1 rounded text-[10px] font-bold transition-colors ${
+                                            split.is_paid 
+                                              ? 'bg-green-100 text-green-700 hover:bg-green-200' 
+                                              : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                                          }`}
+                                        >
+                                          {split.is_paid ? 'Paid' : 'Mark Paid'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
                             </div>
-                            <p className="font-black text-slate-900 text-lg">₹{expense.amount.toLocaleString()}</p>
                           </div>
                         ))
                       )}
@@ -508,24 +661,39 @@ export default function Groups() {
                     <DollarSign className="w-7 h-7" />
                   </div>
                   <h3 className="text-2xl font-bold text-slate-900 mb-2">Add Group Expense</h3>
-                  <p className="text-slate-500 text-sm mb-8">Enter the amount and description. It will be split among all members.</p>
+                  <p className="text-slate-500 text-sm mb-6">Enter the amount and description. It will be split among all members.</p>
                   
                   <div className="space-y-5">
-                    <div>
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block px-1">Amount (₹)</label>
-                      <div className="relative">
-                        <input 
-                          type="number" 
-                          value={expenseAmount}
-                          onChange={(e) => setExpenseAmount(e.target.value)}
-                          placeholder="0.00"
-                          className="w-full pl-12 pr-5 py-4 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all font-bold text-xl"
-                          required
-                          autoFocus
-                        />
-                        <div className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block px-1">Amount (₹)</label>
+                        <div className="relative">
+                          <input 
+                            type="number" 
+                            step="0.01"
+                            value={expenseAmount}
+                            onChange={(e) => setExpenseAmount(e.target.value)}
+                            placeholder="0.00"
+                            className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all font-bold text-lg"
+                            required
+                            autoFocus
+                          />
+                          <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block px-1">Split Type</label>
+                        <select 
+                          value={selectedSplitType}
+                          onChange={(e) => setSelectedSplitType(e.target.value as any)}
+                          className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all font-semibold"
+                        >
+                          <option value="EQUAL">Split Equally</option>
+                          <option value="EXACT">Exact Amounts</option>
+                        </select>
                       </div>
                     </div>
+
                     <div>
                       <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 block px-1">Description</label>
                       <input 
@@ -533,10 +701,38 @@ export default function Groups() {
                         value={expenseDesc}
                         onChange={(e) => setExpenseDesc(e.target.value)}
                         placeholder="e.g. Dinner at Taj, Electricity Bill"
-                        className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all font-medium"
+                        className="w-full px-5 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all font-medium"
                         required
                       />
                     </div>
+
+                    <div className="pt-2">
+                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block px-1">Individual Shares</label>
+                      <div className="max-h-48 overflow-y-auto pr-2 space-y-3 custom-scrollbar">
+                        {selectedGroup?.members.map((member) => (
+                          <div key={member.user_id} className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-100">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 bg-white rounded-full flex items-center justify-center border border-slate-200">
+                                <UserIcon className="w-4 h-4 text-slate-400" />
+                              </div>
+                              <span className="text-sm font-bold text-slate-700">{member.user?.username || 'Member'} {member.user_id === currentUser?.id ? '(You)' : ''}</span>
+                            </div>
+                            <div className="relative">
+                              <input 
+                                type="number"
+                                step="0.01"
+                                value={splitAmounts[member.user_id] || ''}
+                                onChange={(e) => setSplitAmounts(prev => ({...prev, [member.user_id]: e.target.value}))}
+                                disabled={selectedSplitType === 'EQUAL'}
+                                className="w-24 pl-6 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-bold text-right focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-100 disabled:text-slate-400"
+                              />
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">₹</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
                     <button type="submit" className="w-full py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-brand-600/20 mt-4">
                       Post Expense
                     </button>

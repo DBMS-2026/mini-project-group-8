@@ -152,3 +152,16 @@ class GroupExpense(Base):
 
     group = relationship("Group", back_populates="expenses")
     payer = relationship("User")
+    splits = relationship("GroupExpenseSplit", back_populates="expense", cascade="all, delete-orphan")
+
+class GroupExpenseSplit(Base):
+    __tablename__ = "group_expense_splits"
+
+    id = Column(Integer, primary_key=True, index=True)
+    expense_id = Column(Integer, ForeignKey("group_expenses.id"))
+    user_id = Column(Integer, ForeignKey("users.id"))
+    amount = Column(Float, nullable=False)
+    is_paid = Column(Boolean, default=False)
+
+    expense = relationship("GroupExpense", back_populates="splits")
+    user = relationship("User")
