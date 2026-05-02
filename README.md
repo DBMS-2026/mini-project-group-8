@@ -4,12 +4,12 @@ SmartSpend is a full-stack Finance Tracker and Analyser built with React, FastAP
 
 ## Team Roles & Implementation Details
 
-1. **Database Architect (Victor)**: Designed the schema for `Users`, `Categories`, `CategorizationRules`, `Transactions`, `BudgetAlerts`, and `Subscriptions`, ensuring normalization and referential integrity using SQLAlchemy models (`backend/models.py`).
-2. **Database Logic (Gireesh)**: Implemented complex PostgreSQL logic directly in the database (`backend/init_db.py`). 
-   - Wrote a trigger and function `check_budget_limit()` that automatically creates a warning in `BudgetAlerts` if a user's transaction exceeds their monthly category limit.
+1. **Database Architect and frontend (Victor)**: Designed the schema for `Users`, `Categories`, `CategorizationRules`, `Transactions`, `BudgetAlerts`, and `Subscriptions`, ensuring normalization and referential integrity using SQLAlchemy models (`backend/models.py`) and helped in some parts of UI.
+2. **Database Implementation (Gireesh)**: Implemented complex PostgreSQL logic directly in the database (`backend/init_db.py`). 
+   - Wrote triggers and function `check_budget_limit()` , ` that automatically creates a warning in `BudgetAlerts` if a user's transaction exceeds their monthly category limit.
    - Wrote a gamification trigger `update_health_score()` that updates a user's "Health Score" dynamically upon new transactions.
-3. **Data Analyst (Nayan)**: Authored complex aggregation queries in `backend/crud.py` (e.g., `get_monthly_overview`, `get_spending_by_category`) to transform raw data into report-ready JSON objects for Recharts. Also simulated rule-based tagging via backend API.
-4. **Backend (Surya)**: Built the FastAPI endpoints (`backend/main.py`) connecting the Postgres DB to the React frontend. Implemented secure JWT user authentication, dependency injection for database sessions, and the OCR Receipt Scanner using `pytesseract`.
+3. **Backend(Nayan)**: Built the FastAPI endpoints (`backend/main.py`) connecting the Postgres DB to the React frontend. Implemented secure JWT user authentication, dependency injection for database sessions and authored complex aggregation queries in `backend/crud.py` (e.g., `get_monthly_overview`, `get_spending_by_category`) to transform raw data into report-ready JSON objects for Recharts. Also simulated rule-based tagging via backend API.
+4. **Python OCR and groups implementation (Surya)**: Implemented the bill scanning ocr feature using the library easyocr and implemented all the core logic in groups creation,deletion and syncing bill splits across multiple users.
 5. **Frontend (Avinash)**: Developed the responsive, premium UI using React, TailwindCSS, and Recharts. Integrated Axios to communicate with the FastAPI backend, removing legacy hardcoded mocks and third-party Google auth, ensuring a cohesive application flow.
 
 ## Prerequisites
@@ -17,7 +17,7 @@ SmartSpend is a full-stack Finance Tracker and Analyser built with React, FastAP
 - **Python 3.9+**
 - **Node.js 18+**
 - **PostgreSQL**: Must be running on port `5432` with user `postgres` and password `9492`.
-- **Tesseract-OCR (Windows)**: Required for the Smart Receipt Scanner feature. Download and install it from [UB-Mannheim](https://github.com/UB-Mannheim/tesseract/wiki). Ensure it is added to your system PATH.
+- **EasyOCR** : Python Library to extract expense from a bill.
 
 ## Setup Instructions
 
