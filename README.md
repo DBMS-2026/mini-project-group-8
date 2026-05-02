@@ -4,8 +4,8 @@ SmartSpend is a full-stack Finance Tracker and Analyser built with React, FastAP
 
 ## Team Roles & Implementation Details
 
-1. **Database Architect and frontend (Victor)**: Designed the schema for `Users`, `Categories`, `CategorizationRules`, `Transactions`, `BudgetAlerts`, and `Subscriptions`, ensuring normalization and referential integrity using SQLAlchemy models (`backend/models.py`) and helped in some parts of UI.
-2. **Database Implementation (Gireesh)**: Implemented complex PostgreSQL logic directly in the database (`backend/init_db.py`). 
+1. **Database Architect and frontend (Victor)**: Designed the schema for `Users`, `Categories`, `CategorizationRules`, `Transactions`, `BudgetAlerts`, and `Subscriptions`, ensuring normalization and referential integrity and helped in some parts of UI.
+2. **Database Implementation (Gireesh)**: Implemented complex PostgreSQL database initialisation logic directly in the database (`backend/init_db.py`), implemented the table classes in (`backend/models.py`) using ORDBMS concept of postgresql via the SQLAlchemy ORM library of python.  
    - Wrote triggers and function `check_budget_limit()` , ` that automatically creates a warning in `BudgetAlerts` if a user's transaction exceeds their monthly category limit.
    - Wrote a gamification trigger `update_health_score()` that updates a user's "Health Score" dynamically upon new transactions.
 3. **Backend(Nayan)**: Built the FastAPI endpoints (`backend/main.py`) connecting the Postgres DB to the React frontend. Implemented secure JWT user authentication, dependency injection for database sessions and authored complex aggregation queries in `backend/crud.py` (e.g., `get_monthly_overview`, `get_spending_by_category`) to transform raw data into report-ready JSON objects for Recharts. Also simulated rule-based tagging via backend API.
